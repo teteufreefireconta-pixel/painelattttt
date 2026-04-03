@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TH SYSTEM - Oficial</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <style>
+        :root { --verde: #27ae60; --branco: #ffffff; --dark: #2c3e50; --cinza: #ecf0f1; --azul: #3498db; --perigo: #e74c3c; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--cinza); margin: 0; padding: 10px; }
+        
+        .container { background: var(--branco); margin: 10px auto; padding: 20px; border-radius: 15px; box-shadow: 0 8px 25px rgba(0,0,0,0.1); border-top: 10px solid var(--verde); max-width: 1000px; position: relative; }
+        @media (max-width: 768px) { .container { width: 95%; padding: 15px; } }
+
+        h2, h4 { text-align: center; color: var(--dark); margin: 5px 0; }
+        input, select { width: 100%; padding: 12px; margin: 8px 0; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; font-size: 16px; }
+        
+        .btn { width: 100%; padding: 12px; background: var(--verde); border: none; color: white; font-weight: bold; border-radius: 8px; cursor: pointer; transition: 0.3s; margin-top: 5px; }
+        .btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+        .btn-sair { background: var(--perigo); width: auto; position: absolute; top: 15px; right: 15px; padding: 5px 15px; font-size: 12px; }
+
+        .dash { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 15px 0; }
+        .stat { background: var(--dark); color: white; padding: 15px; border-radius: 10px; text-align: center; }
+        
+        .card-cliente { background: white; border: 1px solid #eee; padding: 15px; margin-bottom: 10px; border-radius: 12px; border-left: 6px solid var(--verde); display: flex; justify-content: space-between; align-items: center; }
+        .hidden { display: none !important; }
+        .badge { padding: 3px 8px; border-radius: 5px; font-size: 10px; font-weight: bold; }
+        .badge-ativo { background: #d4edda; color: #155724; }
+        .badge-vencido { background: #f8d7da; color: #721c24; }
+        
+        #log-box { background: #1a1a1a; color: #00ff00; padding: 10px; border-radius: 8px; font-family: monospace; font-size: 11px; max-height: 100px; overflow-y: auto; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <!-- TELA DE LOGIN -->
+    <div id="login-screen" class="container" style="max-width: 400px; margin-top: 50px;">
+        <h2>TH SYSTEM LOGIN</h2>
+        <input type="text" id="user" placeholder="Usuário">
+        <input type="password" id="pass" placeholder="Senha">
+        <select id="role">
+            <option value="vendedor">Entrar como Vendedor</option>
+            <option value="dono">Entrar como Dono</option>
+        </select>
+        <button class="btn" onclick="login()">ENTRAR</button>
+    </div>
+
+    <!-- PAINEL PRINCIPAL -->
+    <div id="panel" class="container hidden">
+        <button class="btn btn-sair" onclick="location.reload()">SAIR 🚪</button>
+        <h3 id="welcome-msg">Bem-vindo</h3>
+
+        <!-- DASHBOARD -->
+        <div class="dash">
+            <div class="stat" style="background: var(--azul);">
+                <small>Meus Nicks</small><br><b id="count-nicks">0</b>
+            </div>
+            <div class="stat">
+                <small>Status Conta</small><br><b id="status-txt">Ativo</b>
+            </div>
+        </div>
+
+        <!-- ÁREA DO DONO (GESTÃO DE VENDEDORES) -->
+        <div id="owner-tools" class="hidden">
+            <hr>
+            <h4>👥 GESTÃO DE VENDEDORES (DONO)</h4>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 15px;">
+                <div style="background: #f9f9f9; padding: 10px; border-radius: 10px;">
+                    <input type="text" id="v-new-name" placeholder="Nome Vendedor">
+                    <input type="text" id="v-new-pass" placeholder="Senha Vendedor">
+                    <button class="btn" style="background: var(--azul);" onclick="addVendedor()">CADASTRAR VENDEDOR</button>
+                </div>
+                <div id="lista-vendedores" style="max-height: 200px; overflow-y: auto;"></div>
+            </div>
+            <div id="log-box">Aguardando logs...</div>
+        </div>
+
+        <!-- ADICIONAR NICK -->
+        <div id="gerar-area">
+            <hr>
+            <h4>✅ ADICIONAR NICK NA WHITELIST</h4>
+            <div style="display: flex; gap: 10px;">
+                <input type="text" id="client-nick" placeholder="NICK ROBLOX">
+                <input type="number" id="days" placeholder="DIAS">
+            </div>
+            <button class="btn" onclick="addWhitelist()">LIBERAR ACESSO</button>
+        </div>
+
+        <hr>
+        <h4>📋 LISTA DE ACESSOS</h4>
+        <input type="text" id="search" placeholder="🔍 Buscar Nick..." onkeyup="buscar()">
+        <div id="lista-whitelist"></div>
+    </div>
+
+<script>
+    const firebaseConfig = { databaseURL: "https://th-system-database-default-rtdb.firebaseio.com/" };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let curUser = "", curRole = "";
+
+    async function login() {
+        const u = document.getElementById('user').value;
+        const p = document.getElementById('pass').value;
+        const r = document.getElementById('role').value;
+
+        if (r === "dono") {
+            if (u === "th" && p === "modz") {
+                startApp(u, "dono", "ativo");
+                db.ref('whitelist').update({_init: true});
+                db.ref('vendedores').update({_init: true});
+            } else { alert("Dono incorreto!"); }
+        } else {
+            // BUSCA VENDEDOR NO FIREBASE
+            const snap = await db.ref('vendedores/' + u).once('value');
+            if (snap.exists() && snap.val().senha === p) {
+                if(snap.val().status === "banido") return alert("VOCÊ FOI BANIDO!");
+                startApp(u, "vendedor", snap.val().status);
+            } else { alert("Usuário ou Senha de Vendedor Inválidos!"); }
+        }
+    }
+
+    function startApp(u, r, status) {
+        curUser = u; curRole = r;
+        document.getElementById('login-screen').classList.add('hidden');
+        document.getElementById('panel').classList.remove('hidden');
+        document.getElementById('welcome-msg').innerText = "Olá, " + u;
+        document.getElementById('status-txt').innerText = status.toUpperCase();
+
+        if (r === "dono") {
+            document.getElementById('owner-tools').classList.remove('hidden');
+            loadVendedores();
+            loadLogs();
+        }
+        
+        if (status === "pausado") {
+            document.getElementById('gerar-area').innerHTML = "<p style='color:red; text-align:center;'><b>VENDAS PAUSADAS PELO DONO.</b></p>";
+        }
+
+        loadWhitelist();
+    }
+
+    function addWhitelist() {
+        const nick = document.getElementById('client-nick').value.trim();
+        const d = document.getElementById('days').value;
+        if(!nick || !d) return alert("Preencha Nick e Dias!");
+
+        const exp = Date.now() + (d * 24 * 60 * 60 * 1000);
+        db.ref('whitelist/' + nick).set({
+            nick: nick, expira: exp, status: "ativo", criador: curUser
+        }).then(() => {
+            if(curRole === "dono") registrarLog(`Dono adicionou ${nick}`);
+            alert("Nick " + nick + " Adicionado!");
+            document.getElementById('client-nick').value = "";
+        });
+    }
+
+    function loadWhitelist() {
+        db.ref('whitelist').on('value', snap => {
+            const box = document.getElementById('lista-whitelist');
+            box.innerHTML = "";
+            let count = 0;
+
+            snap.forEach(item => {
+                const d = item.val();
+                if(item.key === "_init") return;
+                if(curRole === "vendedor" && d.criador !== curUser) return;
+                count++;
+
+                const rest = Math.ceil((d.expira - Date.now()) / (1000 * 60 * 60 * 24));
+                const vencido = rest <= 0;
+
+                box.innerHTML += `
+                    <div class="card-cliente" data-nick="${d.nick}">
+                        <div>
+                            <b>${d.nick}</b> <span class="badge ${vencido ? 'badge-vencido' : 'badge-ativo'}">${vencido ? 'Expirado' : 'Ativo'}</span><br>
+                            <small>Faltam: ${rest} dias</small><br>
+                            <button class="btn" style="width:auto; font-size:10px; padding:2px 8px; background:#8e44ad;" onclick="copiar('${d.nick}', '${rest}')">📋 Comprovante</button>
+                        </div>
+                        <div style="display:flex; flex-direction:column; gap:8px;">
+                            <span style="font-size:22px; cursor:pointer;" onclick="statusKey('${d.nick}', '${d.status}')">${d.status === 'ativo' ? '⏸️' : '▶️'}</span>
+                            <span style="font-size:22px; cursor:pointer;" onclick="deletar('${d.nick}')">🗑️</span>
+                        </div>
+                    </div>`;
+            });
+            document.getElementById('count-nicks').innerText = count;
+        });
+    }
+
+    function addVendedor() {
+        const n = document.getElementById('v-new-name').value;
+        const s = document.getElementById('v-new-pass').value;
+        if(!n || !s) return;
+        db.ref('vendedores/' + n).set({ user: n, senha: s, status: "ativo" });
+        registrarLog(`Dono criou vendedor: ${n}`);
+    }
+
+    function loadVendedores() {
+        db.ref('vendedores').on('value', snap => {
+            const box = document.getElementById('lista-vendedores');
+            box.innerHTML = "";
+            snap.forEach(v => {
+                const d = v.val();
+                if(v.key === "_init") return;
+                box.innerHTML += `
+                    <div style="background:#eee; padding:8px; border-radius:8px; margin-bottom:5px; display:flex; justify-content:space-between; align-items:center;">
+                        <small>👤 ${d.user} (${d.status})</small>
+                        <div>
+                            <span onclick="acaoVend('${d.user}', 'ativo')">✅</span>
+                            <span onclick="acaoVend('${d.user}', 'pausado')">🛑</span>
+                            <span onclick="acaoVend('${d.user}', 'banido')">🚫</span>
+                            <span onclick="db.ref('vendedores/${d.user}').remove()">🗑️</span>
+                        </div>
+                    </div>`;
+            });
+        });
+    }
+
+    function acaoVend(u, a) { db.ref('vendedores/' + u).update({ status: a }); }
+    function statusKey(n, s) { db.ref('whitelist/' + n).update({ status: s === 'ativo' ? 'pausado' : 'ativo' }); }
+    function deletar(n) { if(confirm("Apagar "+n+"?")) db.ref('whitelist/' + n).remove(); }
+    function buscar() {
+        let t = document.getElementById('search').value.toLowerCase();
+        document.querySelectorAll('.card-cliente').forEach(c => {
+            c.style.display = c.getAttribute('data-nick').toLowerCase().includes(t) ? 'flex' : 'none';
+        });
+    }
+    function copiar(n, d) {
+        navigator.clipboard.writeText(`✅ TH SYSTEM - ATIVADO\n👤 Nick: ${n}\n⏳ Validade: ${d} dias`);
+        alert("Copiado!");
+    }
+    function registrarLog(m) { db.ref('logs').push(`[${new Date().toLocaleTimeString()}] ${m}`); }
+    function loadLogs() {
+        db.ref('logs').limitToLast(10).on('value', snap => {
+            const b = document.getElementById('log-box'); b.innerHTML = "";
+            snap.forEach(l => b.innerHTML += `<div>${l.val()}</div>`);
+            b.scrollTop = b.scrollHeight;
+        });
+    }
+</script>
+</body>
+</html>
